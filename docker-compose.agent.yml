@@ -1,0 +1,12 @@
+services:
+  salpakan-agent-bridge:
+    build:
+      context: ./agent-bridge
+    container_name: salpakan-agent-bridge
+    env_file:
+      - ./agent-bridge/.env
+    ports:
+      - "127.0.0.1:8787:8787"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
