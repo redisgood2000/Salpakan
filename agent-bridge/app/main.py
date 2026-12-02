@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import hmac
+from datetime import datetime, timezone
+from threading import Lock
 from typing import Any
+from uuid import uuid4
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,15 +19,26 @@ class Settings(BaseSettings):
     bridge_api_key: str
     openhands_base_url: str = "http://127.0.0.1:8000"
     openhands_session_api_key: str
+    openhands_working_dir: str = "workspace/project"
+    llm_api_key: str | None = None
+    llm_model: str = "openai/gpt-4.1"
+    llm_base_url: str | None = None
     http_timeout_seconds: float = 20.0
 
 
 settings = Settings()
 app = FastAPI(
     title="Salpakan OpenHands Agent Bridge",
-    version="0.1.0",
-    description="Authenticated developer-tooling gateway to an OpenHands Agent Server.",
+    version="0.2.0",
+    description="Authenticated developer gateway and task runner for OpenHands.",
 )
+
+TASKS: dict[str, dict[str, Any]] = {}
+TASKS_LOCK = Lock()
+
+
+class TaskRequest(BaseModel):
+    task: str = Field(min_length=10, max_length=5000)
 
 
 async def require_bridge_key(
@@ -77,9 +93,86 @@ async def forward(
     )
 
 
+def execute_openhands_task(task_id: str, prompt: str) -> dict[str, Any]:
+    """Run one SDK conversation against the remote Agent Server."""
+    if not settings.llm_api_key:
+        raise RuntimeError("LLM_API_KEY is not configured on the bridge service")
+
+    from pydantic import SecretStr
+    from openhands.sdk import Conversation, LLM, Workspace
+    from openhands.tools.preset.default import get_default_agent
+
+    llm = LLM(
+        usage_id="salpakan-agent",
+        model=settings.llm_model,
+        base_url=settings.llm_base_url,
+        api_key=SecretStr(settings.llm_api_key),
+    )
+    agent = get_default_agent(llm=llm, cli_mode=True)
+    workspace = Workspace(
+        host=settings.openhands_base_url,
+        api_key=settings.openhands_session_api_key,
+        working_dir=settings.openhands_working_dir,
+    )
+
+    def on_event(event: Any) -> None:
+        event_record = {
+            "type": type(event).__name__,
+            "summary": str(event)[:1200],
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        with TASKS_LOCK:
+            record = TASKS.get(task_id)
+            if record is not None:
+                record["events"].append(event_record)
+                record["events"] = record["events"][-40:]
+
+    conversation = Conversation(
+        agent=agent,
+        workspace=workspace,
+        callbacks=[on_event],
+    )
+    with TASKS_LOCK:
+        TASKS[task_id]["conversation_id"] = str(conversation.state.id)
+
+    try:
+        conversation.send_message(prompt)
+        conversation.run()
+        state = conversation.state
+        stats = conversation.conversation_stats.get_combined_metrics()
+        return {
+            "conversation_id": str(state.id),
+            "execution_status": str(getattr(state, "execution_status", "unknown")),
+            "accumulated_cost": getattr(stats, "accumulated_cost", None),
+        }
+    finally:
+        conversation.close()
+
+
+async def run_task(task_id: str, prompt: str) -> None:
+    with TASKS_LOCK:
+        TASKS[task_id]["status"] = "running"
+        TASKS[task_id]["started_at"] = datetime.now(timezone.utc).isoformat()
+    try:
+        result = await asyncio.to_thread(execute_openhands_task, task_id, prompt)
+        with TASKS_LOCK:
+            TASKS[task_id].update(
+                status="completed",
+                result=result,
+                finished_at=datetime.now(timezone.utc).isoformat(),
+            )
+    except Exception as exc:
+        with TASKS_LOCK:
+            TASKS[task_id].update(
+                status="failed",
+                error=f"{type(exc).__name__}: {str(exc)[:1000]}",
+                finished_at=datetime.now(timezone.utc).isoformat(),
+            )
+
+
 @app.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok", "service": "salpakan-openhands-bridge", "version": "0.1.0"}
+    return {"status": "ok", "service": "salpakan-openhands-bridge", "version": "0.2.0"}
 
 
 @app.get("/api/agent/health", dependencies=[Depends(require_bridge_key)])
@@ -137,3 +230,29 @@ async def send_event(conversation_id: str, request: Request) -> Response:
         f"/api/conversations/{conversation_id}/events",
         body=body,
     )
+
+
+@app.post("/api/tasks", dependencies=[Depends(require_bridge_key)])
+async def start_task(payload: TaskRequest) -> dict[str, str]:
+    task_id = str(uuid4())
+    with TASKS_LOCK:
+        if any(item["status"] in {"queued", "running"} for item in TASKS.values()):
+            raise HTTPException(status_code=409, detail="An agent task is already running")
+        TASKS[task_id] = {
+            "task_id": task_id,
+            "task": payload.task,
+            "status": "queued",
+            "events": [],
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    asyncio.create_task(run_task(task_id, payload.task))
+    return {"task_id": task_id, "status": "queued"}
+
+
+@app.get("/api/tasks/{task_id}", dependencies=[Depends(require_bridge_key)])
+async def get_task(task_id: str) -> dict[str, Any]:
+    with TASKS_LOCK:
+        record = TASKS.get(task_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return dict(record)
