@@ -139,7 +139,7 @@ fn battlefield() -> Screen {
     Screen::Battlefield
 }
 
-fn info_screen(title: &str, body: &str) -> Screen {
+fn info_screen(title: &str, body: &str, back_to: Screen) -> Screen {
     let w = screen_width();
     let h = screen_height();
     header(title);
@@ -150,7 +150,7 @@ fn info_screen(title: &str, body: &str) -> Screen {
     if button("BACK", 24.0, h - 78.0, w - 48.0, 48.0, PANEL) {
         return Screen::Home;
     }
-    if w < 0.0 { Screen::Home } else if h < 0.0 { Screen::Home } else { Screen::Guide }
+    back_to
 }
 
 #[macroquad::main(window_conf)]
