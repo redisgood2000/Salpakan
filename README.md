@@ -1,22 +1,23 @@
-# Salpakan — Native Android
+# Salpakan — Rust + Perl hybrid Android game
 
-A native Kotlin + Jetpack Compose Android game for Games of the Generals.
+Salpakan is an offline-first Game of the Generals implementation. The experimental native UI branch is `feature/rust-android-ui`; the existing Kotlin `main` branch remains unchanged.
 
-## Visual direction
-The Android UI follows the selected Salpakan reference: deep navy backgrounds, gold borders and buttons, blue and red army colors, military-rank styling, and a compact mobile-first layout. This is the chosen design system; the previous green/charcoal concept is not used.
+## Selected architecture
 
-## Current native screens
-- Home dashboard with Play Game, Online Multiplayer, Local Multiplayer, Rank Guide, How to Play, Settings, Profile and Leaderboard
-- Online room list and Create Room UI
-- Local pass-and-play entry screen
-- 8 × 9 game-board presentation with hidden/revealed rank display
-- Rank guide, rules, victory, profile, leaderboard and settings screens
+- **Rust + Macroquad:** Android application, rendering, touch/input, board and turn state, legal-move generation, combat resolution, win conditions, and persistence.
+- **Perl:** offline AI strategy evaluation. Perl receives only Rust-generated legal candidates and chooses among them; it never mutates game state.
+- **JSON Lines v1:** versioned request/response boundary between Rust and Perl. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Build an APK
-1. Open the **Actions** tab in this repository.
-2. Select **Build Salpakan Android APK**.
-3. Run the workflow, or let a push trigger it.
-4. Download the **Salpakan-debug-apk** artifact from the completed run.
+## AI integration status
 
-## Development status
-This commit implements the selected visual design and screen navigation. The board is still a UI foundation: legal movement, army setup validation, rank combat, Spy/Five-Star General attack exception, Flag capture, turn validation, and game-end conditions still need implementation and testing. Online room UI is present, but Firebase authentication, realtime multiplayer, and chat are not connected yet.
+The Perl strategy module is at `ai/Salpakan/AI.pm`, with a JSON Lines command bridge at `ai/bridge.pl`. Rust request/response types and a desktop Perl-process adapter are in `src/ai.rs`.
+
+**Android runtime is not yet bundled.** Android does not ship with Perl. The Android adapter intentionally reports that the runtime is unavailable until an NDK/ABI-compatible embedded Perl runtime is built, packaged, and tested. Therefore the current UI prototype does not yet run the Perl AI and is not a completed playable game.
+
+## Current UI
+
+The Rust/Macroquad branch contains the first mobile UI scaffold: home, offline battle setup, 8 × 9 board presentation, rank guide, and settings. Piece interaction, legal movement, full rules, difficulty selection, AI turns, save/load, and APK export remain future implementation work.
+
+## Build
+
+The existing Kotlin APK workflow applies to the Kotlin project on `main`; it does not build this Rust branch. Rust Android packaging requires an Android NDK toolchain and a verified Perl runtime integration before an APK can be called hybrid-complete.
