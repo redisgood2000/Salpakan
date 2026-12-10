@@ -12,21 +12,18 @@ pub struct AiMoveCandidate {
     pub mobility_value: i32,
     pub tie_breaker: i32,
 }
-
 #[derive(Debug, Serialize)]
 pub struct AiRequest {
     pub protocol_version: u32,
     pub difficulty: String,
     pub legal_moves: Vec<AiMoveCandidate>,
 }
-
 #[derive(Debug, Deserialize)]
 pub struct AiResponse {
     pub selected_index: Option<usize>,
     pub reason: Option<String>,
     pub error: Option<String>,
 }
-
 #[derive(Debug)]
 pub enum AiError {
     Serialization(serde_json::Error),
@@ -34,7 +31,6 @@ pub enum AiError {
     ProcessFailed(String),
     InvalidSelection(usize),
 }
-
 impl From<serde_json::Error> for AiError {
     fn from(value: serde_json::Error) -> Self { Self::Serialization(value) }
 }
@@ -50,7 +46,6 @@ pub struct PerlProcessAi {
     pub perl_executable: String,
     pub bridge_script: String,
 }
-
 #[cfg(not(target_os = "android"))]
 impl AiEngine for PerlProcessAi {
     fn choose_move(&self, request: &AiRequest) -> Result<usize, AiError> {
@@ -66,11 +61,12 @@ impl AiEngine for PerlProcessAi {
             .map_err(|e| AiError::ProcessFailed(e.to_string()))?;
 
         let payload = serde_json::to_vec(request)?;
-        child.stdin.as_mut()
-            .ok_or_else(|| AiError::ProcessFailed("Perl stdin unavailable".into()))?
-            .write_all(&payload)
-            .and_then(|_| child.stdin.as_mut().unwrap().write_all(b"\n"))
+        let mut stdin = child.stdin.take()
+            .ok_or_else(|| AiError::ProcessFailed("Perl stdin unavailable".into()))?;
+        stdin.write_all(&payload)
+            .and_then(|_| stdin.write_all(b"\\n"))
             .map_err(|e| AiError::ProcessFailed(e.to_string()))?;
+        drop(stdin);
 
         let output = child.wait_with_output()
             .map_err(|e| AiError::ProcessFailed(e.to_string()))?;
@@ -78,21 +74,16 @@ impl AiEngine for PerlProcessAi {
             return Err(AiError::ProcessFailed(String::from_utf8_lossy(&output.stderr).into()));
         }
         let response: AiResponse = serde_json::from_slice(&output.stdout)?;
-        if let Some(error) = response.error {
-            return Err(AiError::ProcessFailed(error));
-        }
+        if let Some(error) = response.error { return Err(AiError::ProcessFailed(error)); }
         let index = response.selected_index
             .ok_or_else(|| AiError::ProcessFailed("Perl returned no move".into()))?;
-        if index >= request.legal_moves.len() {
-            return Err(AiError::InvalidSelection(index));
-        }
+        if index >= request.legal_moves.len() { return Err(AiError::InvalidSelection(index)); }
         Ok(index)
     }
 }
 
 #[cfg(target_os = "android")]
 pub struct PerlProcessAi;
-
 #[cfg(target_os = "android")]
 impl AiEngine for PerlProcessAi {
     fn choose_move(&self, _request: &AiRequest) -> Result<usize, AiError> {
