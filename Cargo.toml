@@ -1,0 +1,14 @@
+[package]
+name = "salpakan"
+version = "0.1.0"
+edition = "2021"
+description = "Salpakan — offline Game of the Generals for Android"
+license = "MIT"
+
+[dependencies]
+macroquad = "0.4"
+
+[package.metadata.android]
+package = "com.salpakan.mobile"
+label = "Salpakan"
+build_targets = ["aarch64-linux-android"]
