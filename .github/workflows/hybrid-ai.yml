@@ -1,0 +1,28 @@
+name: Validate Salpakan Hybrid AI
+on:
+  workflow_dispatch:
+  push:
+    branches: [ feature/rust-android-ui ]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**'
+      - 'ai/**'
+      - 'docs/ARCHITECTURE.md'
+      - '.github/workflows/hybrid-ai.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Check Rust crate
+        run: cargo check
+      - name: Validate Perl syntax
+        run: perl -Iai -c ai/bridge.pl
+      - name: Run Perl bridge smoke test
+        run: |
+          printf '%s\n' '{"protocol_version":1,"difficulty":"easy","legal_moves":[{"from":[0,0],"to":[0,1],"capture_value":0,"position_value":1,"mobility_value":0,"tie_breaker":1}]}' | perl ai/bridge.pl
