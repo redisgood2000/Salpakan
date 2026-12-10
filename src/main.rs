@@ -164,9 +164,14 @@ async fn main() {
             Screen::Battlefield => battlefield(),
             Screen::Guide => info_screen(
                 "RANK GUIDE",
-                "Five-Star General\nGeneral • Lieutenant General\nMajor General • Brigadier General\nColonel • Lieutenant Colonel\nMajor • Captain • Lieutenant\nSergeant • Private • Spy • Flag",
+                "Five-Star General\\nGeneral • Lieutenant General\\nMajor General • Brigadier General\\nColonel • Lieutenant Colonel\\nMajor • Captain • Lieutenant\\nSergeant • Private • Spy • Flag",
+                Screen::Guide,
             ),
-            Screen::Settings => info_screen("SETTINGS", "Sound: ON\nDisplay: AUTO\nGame mode: OFFLINE"),
+            Screen::Settings => info_screen(
+                "SETTINGS",
+                "Sound: ON\\nDisplay: AUTO\\nGame mode: OFFLINE",
+                Screen::Settings,
+            ),
         };
         next_frame().await;
     }
